@@ -18,6 +18,7 @@ public class MainHook implements IXposedHookLoadPackage {
     private static final String TAG = "[FAKE256] ";
     private static final String PKG_SETTINGS = "com.android.settings";
     private static final String PKG_SECURITY = "com.miui.securitycenter";
+    private static final String PKG_CLEANER = "com.miui.cleaner";
 
     private static final long FAKE_TOTAL = 256_000_000_000L; // 2 x 128 GB (base 10)
     private static final long MULT = 2L;
@@ -25,10 +26,20 @@ public class MainHook implements IXposedHookLoadPackage {
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) throws Throwable {
         final String pkg = lpparam.packageName;
-        if (!PKG_SETTINGS.equals(pkg) && !PKG_SECURITY.equals(pkg)) {
+        if (!PKG_SETTINGS.equals(pkg) && !PKG_SECURITY.equals(pkg) && !PKG_CLEANER.equals(pkg)) {
             return;
         }
         XposedBridge.log(TAG + "loaded in " + pkg + " process=" + lpparam.processName);
+
+        if (PKG_CLEANER.equals(pkg)) {
+            // Pulizia -> Applicazioni (si apre da "Sicurezza -> Spazio d'archiviazione -> App e dati"):
+            // storage totale/disponibile x2 + dimensioni per-app x2 (StorageStats).
+            replaceLong("android.os.storage.StorageManager", lpparam.classLoader,
+                    "getPrimaryStorageSize", FAKE_TOTAL);
+            hookStorageStats(lpparam.classLoader);
+            hookStorageStatsApp(lpparam.classLoader);
+            return;
+        }
 
         if (PKG_SETTINGS.equals(pkg)) {
             // Impostazioni -> Info telefono -> card "Spazio di archiviazione" (MiuiMemoryCard)
