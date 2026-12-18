@@ -9,16 +9,18 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
 /**
  * Modulo Xposed cosmetico per Redmi 15C 5G (HyperOS 2.0, OS2.0.201.0.VPOEUXM).
- * Mostra 256 GB al posto di 128 GB (solo UI, nessuna espansione reale dello storage).
- * L'usato reale resta invariato: aumenta solo il totale (+128 GB) e il disponibile (+128 GB).
+ * Mostra il DOPPIO dei valori reali in modo lineare:
+ *   storage: totale 2x (128 -> 256 GB), disponibile 2x, occupato 2x, percentuali invariate
+ *   RAM:     4 -> 8 GB (voce "RAM" in Info telefono)
+ * Nessuna espansione reale: i valori reali restano quelli che sono.
  */
 public class MainHook implements IXposedHookLoadPackage {
     private static final String TAG = "[FAKE256] ";
     private static final String PKG_SETTINGS = "com.android.settings";
     private static final String PKG_SECURITY = "com.miui.securitycenter";
 
-    private static final long FAKE_TOTAL = 256_000_000_000L; // 256 GB base 10
-    private static final long DELTA = 128_000_000_000L;      // 256 - 128
+    private static final long FAKE_TOTAL = 256_000_000_000L; // 2 x 128 GB (base 10)
+    private static final long MULT = 2L;
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) throws Throwable {
@@ -34,8 +36,10 @@ public class MainHook implements IXposedHookLoadPackage {
             // usato = totale - disponibile (calcolato da MiuiMemoryCard$MemoryInfoCallback)
             replaceLong("com.android.settings.device.MiuiAboutPhoneUtils", lpparam.classLoader,
                     "getTotalMemoryBytes", FAKE_TOTAL);
-            addDelta("com.android.settings.device.MiuiAboutPhoneUtils", lpparam.classLoader,
-                    "getAvailableMemorySize", DELTA);
+            multiply("com.android.settings.device.MiuiAboutPhoneUtils", lpparam.classLoader,
+                    "getAvailableMemorySize");
+            // Impostazioni -> Info telefono -> voce "RAM" (4 -> 8 GB)
+            hookRam(lpparam.classLoader);
         }
 
         if (PKG_SECURITY.equals(pkg)) {
@@ -43,8 +47,8 @@ public class MainHook implements IXposedHookLoadPackage {
             // totale (la.a.a) = AppSystemDataManager.s(); disponibile = AppSystemDataManager.f()
             replaceLong("com.miui.optimizecenter.storage.AppSystemDataManager", lpparam.classLoader,
                     "s", FAKE_TOTAL);
-            addDelta("com.miui.optimizecenter.storage.AppSystemDataManager", lpparam.classLoader,
-                    "f", DELTA);
+            multiply("com.miui.optimizecenter.storage.AppSystemDataManager", lpparam.classLoader,
+                    "f");
         }
 
         // Framework (eseguito nel processo dell'app): copre gli altri punti che leggono il totale
@@ -67,7 +71,7 @@ public class MainHook implements IXposedHookLoadPackage {
         }
     }
 
-    private void addDelta(String cls, ClassLoader cl, String method, final long delta) {
+    private void multiply(String cls, ClassLoader cl, String method) {
         try {
             XposedHelpers.findAndHookMethod(cls, cl, method, new XC_MethodHook() {
                 @Override
@@ -76,16 +80,66 @@ public class MainHook implements IXposedHookLoadPackage {
                     if (r instanceof Long) {
                         long v = (Long) r;
                         if (v > 0) {
-                            long nv = v + delta;
+                            long nv = v * MULT;
                             param.setResult(nv);
                             XposedBridge.log(TAG + cls + "." + method + " " + v + " -> " + nv);
                         }
                     }
                 }
             });
-            XposedBridge.log(TAG + "hooked " + cls + "." + method + " +" + delta);
+            XposedBridge.log(TAG + "hooked " + cls + "." + method + " x" + MULT);
         } catch (Throwable t) {
             XposedBridge.log(TAG + "hook " + cls + "." + method + " FAILED: " + t);
+        }
+    }
+
+    /**
+     * Info telefono: MiuiDeviceInfoSettings$ReadDeviceInfoTask chiama
+     * MiuiAboutPhoneUtils.getTotaolRam() e passa il risultato a handleTaskResult(cpu, ram).
+     * Qui raddoppiamo solo il valore mostrato nella voce "RAM", senza alterare
+     * getTotaolRam() (usato anche da isMIUILite/getPhoneConfigurationType).
+     */
+    private void hookRam(ClassLoader cl) {
+        try {
+            XposedHelpers.findAndHookMethod("com.android.settings.device.MiuiDeviceInfoSettings", cl,
+                    "handleTaskResult", String.class, String.class, new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam param) {
+                            if (param.args.length > 1 && param.args[1] instanceof String) {
+                                String orig = (String) param.args[1];
+                                String nv = doubleFirstNumber(orig);
+                                if (nv != null && !nv.equals(orig)) {
+                                    param.args[1] = nv;
+                                    XposedBridge.log(TAG + "RAM " + orig + " -> " + nv);
+                                }
+                            }
+                        }
+                    });
+            XposedBridge.log(TAG + "hooked MiuiDeviceInfoSettings.handleTaskResult (RAM x2)");
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + "hook MiuiDeviceInfoSettings.handleTaskResult FAILED: " + t);
+        }
+    }
+
+    /** Raddoppia il primo numero della stringa mantenendo separatore decimale e decimali. */
+    private static String doubleFirstNumber(String s) {
+        if (s == null) return null;
+        try {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("([0-9]+(?:[.,][0-9]+)?)").matcher(s);
+            if (!m.find()) return s;
+            String num = m.group(1);
+            char sep = num.indexOf(',') >= 0 ? ',' : '.';
+            String[] parts = num.split("[.,]");
+            int decimals = parts.length > 1 ? parts[1].length() : 0;
+            double v = Double.parseDouble(parts[0] + (parts.length > 1 ? "." + parts[1] : ""));
+            double d = v * 2.0;
+            String out = decimals > 0
+                    ? String.format(java.util.Locale.US, "%." + decimals + "f", d)
+                    : String.format(java.util.Locale.US, "%.0f", d);
+            if (sep == ',') out = out.replace('.', ',');
+            return s.substring(0, m.start(1)) + out + s.substring(m.end(1));
+        } catch (Throwable t) {
+            return s;
         }
     }
 
@@ -126,11 +180,11 @@ public class MainHook implements IXposedHookLoadPackage {
                             Object r = param.getResult();
                             if (a instanceof String && isPrimary((String) a) && r instanceof Long) {
                                 long v = (Long) r;
-                                if (v > 0) param.setResult(v + DELTA);
+                                if (v > 0) param.setResult(v * MULT);
                             }
                         }
                     });
-            XposedBridge.log(TAG + "hooked StorageStatsManager.getFreeBytes primary +" + DELTA);
+            XposedBridge.log(TAG + "hooked StorageStatsManager.getFreeBytes primary x" + MULT);
         } catch (Throwable t) {
             XposedBridge.log(TAG + "hook StorageStatsManager.getFreeBytes FAILED: " + t);
         }
