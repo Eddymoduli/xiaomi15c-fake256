@@ -177,14 +177,15 @@ public class MainHook implements IXposedHookLoadPackage {
     }
 
     /**
-     * Sicurezza -> Spazio d'archiviazione: ja.i.x(y9.l0) copia il valore reale del bean
-     * StorageItemInfo (f14186c/f14187d) nella StorageInfo la.a. Dopo la copia raddoppiamo
-     * le categorie gestite da scansione file (APP_DATA e SYSTEM sono gia' 2x a monte).
+     * Sicurezza 11.2.1 (OS2.0.201.0.VPOEUXM): il ViewModel ia.i.x(x9.k0) copia il valore
+     * reale del bean StorageItemInfo (f14034c/f14035d) nella StorageInfo ka.a.
+     * Dopo la copia raddoppiamo le categorie gestite da scansione file
+     * (APP_DATA e SYSTEM sono gia' 2x a monte).
      */
     private void hookStorageCategories(ClassLoader cl) {
         try {
-            Class<?> l0Cls = XposedHelpers.findClass("y9.l0", cl);
-            XposedHelpers.findAndHookMethod("ja.i", cl, "x", l0Cls, new XC_MethodHook() {
+            Class<?> l0Cls = XposedHelpers.findClass("x9.k0", cl);
+            XposedHelpers.findAndHookMethod("ia.i", cl, "x", l0Cls, new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
                     try {
@@ -198,11 +199,11 @@ public class MainHook implements IXposedHookLoadPackage {
                         else if ("APK".equals(name)) setter = "p";
                         else if ("DOC".equals(name)) setter = "s";
                         else return; // APP_DATA/SYSTEM gia' 2x; OTHER ricalcolato a parte
-                        Object laA = XposedHelpers.getObjectField(param.thisObject, "f39951a");
+                        Object laA = XposedHelpers.getObjectField(param.thisObject, "f36256a");
                         if (laA == null) return;
-                        Object info = XposedHelpers.callMethod(l0, "a");
-                        long size = XposedHelpers.getLongField(info, "f14186c");
-                        long work = XposedHelpers.getLongField(info, "f14187d");
+                        Object info = XposedHelpers.callMethod(l0, "b");
+                        long size = XposedHelpers.getLongField(info, "f14034c");
+                        long work = XposedHelpers.getLongField(info, "f14035d");
                         if (size <= 0) return;
                         invokeLong2(laA, setter, size * MULT, work * MULT);
                         XposedBridge.log(TAG + "storage detail " + name + " " + size + " -> " + (size * MULT));
@@ -211,20 +212,20 @@ public class MainHook implements IXposedHookLoadPackage {
                     }
                 }
             });
-            XposedBridge.log(TAG + "hooked ja.i.x (storage file categories x" + MULT + ")");
+            XposedBridge.log(TAG + "hooked ia.i.x (storage file categories x" + MULT + ")");
         } catch (Throwable t) {
-            XposedBridge.log(TAG + "hook ja.i.x FAILED: " + t);
+            XposedBridge.log(TAG + "hook ia.i.x FAILED: " + t);
         }
     }
 
     /**
-     * StorageViewGroup.l(la.a) e' il punto in cui la StorageInfo viene passata al grafico
+     * StorageViewGroup.l(ka.a) e' il punto in cui la StorageInfo viene passata al grafico
      * (StorageColumnView) e alla lista. Qui ricalcoliamo "File di sistema" (OTHER) come
      * usato - somma delle categorie (tutte gia' 2x): usato = s() - f() = 53,74 GB.
      */
     private void hookStorageOther(final ClassLoader cl) {
         try {
-            Class<?> laACls = XposedHelpers.findClass("la.a", cl);
+            Class<?> laACls = XposedHelpers.findClass("ka.a", cl);
             XposedHelpers.findAndHookMethod("com.miui.optimizecenter.widget.storage.StorageViewGroup", cl,
                     "l", laACls, new XC_MethodHook() {
                         @Override
