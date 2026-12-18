@@ -75,10 +75,14 @@ public class MainHook implements IXposedHookLoadPackage {
             // Categorie file (Immagini, Audio, Video, APK, Documenti): il ViewModel ja.i copia
             // il valore reale dal bean y9.l0 in la.a; lo raddoppiamo qui.
             // APP_DATA e' gia' 2x a monte (hook StorageStats), SYSTEM e' gia' 2x (vedi sopra).
-            hookStorageCategories(lpparam.classLoader);
+            if (!hookStorageCategories(lpparam.classLoader)) {
+                hookStorageCategoriesOld(lpparam.classLoader);
+            }
             // "File di sistema" (OTHER) = usato - somma categorie: va ricalcolato con le voci 2x
             // prima del rendering (altrimenti resta 0 perche' 137 GB + voci reali > usato).
-            hookStorageOther(lpparam.classLoader);
+            if (!hookStorageOther(lpparam.classLoader)) {
+                hookStorageOtherOld(lpparam.classLoader);
+            }
             // App e dati per-app: StorageStats.getDataBytes()/getAppAccurateBytes() x2,
             // cosi' App e dati = 2 x 5,33 GB e la lista app e' coerente.
             hookStorageStatsApp(lpparam.classLoader);
@@ -193,7 +197,7 @@ public class MainHook implements IXposedHookLoadPackage {
      * Dopo la copia raddoppiamo le categorie gestite da scansione file
      * (APP_DATA e SYSTEM sono gia' 2x a monte).
      */
-    private void hookStorageCategories(ClassLoader cl) {
+    private boolean hookStorageCategories(ClassLoader cl) {
         try {
             Class<?> l0Cls = XposedHelpers.findClass("x9.k0", cl);
             XposedHelpers.findAndHookMethod("ia.i", cl, "x", l0Cls, new XC_MethodHook() {
@@ -224,8 +228,47 @@ public class MainHook implements IXposedHookLoadPackage {
                 }
             });
             XposedBridge.log(TAG + "hooked ia.i.x (storage file categories x" + MULT + ")");
+            return true;
         } catch (Throwable t) {
             XposedBridge.log(TAG + "hook ia.i.x FAILED: " + t);
+            return false;
+        }
+    }
+
+    /** SecurityCenter 10.9.5 stock (dopo factory reset): stessi hook con i nomi offuscati vecchi. */
+    private void hookStorageCategoriesOld(ClassLoader cl) {
+        try {
+            Class<?> l0Cls = XposedHelpers.findClass("y9.l0", cl);
+            XposedHelpers.findAndHookMethod("ja.i", cl, "x", l0Cls, new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    try {
+                        Object l0 = param.args[0];
+                        if (l0 == null) return;
+                        String name = (String) XposedHelpers.callMethod(l0, "name");
+                        String setter;
+                        if ("PICTURE".equals(name)) setter = "u";
+                        else if ("AUDIO".equals(name)) setter = "A";
+                        else if ("VIDEO".equals(name)) setter = "z";
+                        else if ("APK".equals(name)) setter = "p";
+                        else if ("DOC".equals(name)) setter = "s";
+                        else return;
+                        Object laA = XposedHelpers.getObjectField(param.thisObject, "a");
+                        if (laA == null) return;
+                        Object info = XposedHelpers.callMethod(l0, "a");
+                        long size = XposedHelpers.getLongField(info, "c");
+                        long work = XposedHelpers.getLongField(info, "d");
+                        if (size <= 0) return;
+                        invokeLong2(laA, setter, size * MULT, work * MULT);
+                        XposedBridge.log(TAG + "storage detail(old) " + name + " " + size + " -> " + (size * MULT));
+                    } catch (Throwable t) {
+                        XposedBridge.log(TAG + "storage detail(old) category FAILED: " + t);
+                    }
+                }
+            });
+            XposedBridge.log(TAG + "hooked ja.i.x (old storage file categories x" + MULT + ")");
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + "hook ja.i.x (old) FAILED: " + t);
         }
     }
 
@@ -234,7 +277,7 @@ public class MainHook implements IXposedHookLoadPackage {
      * (StorageColumnView) e alla lista. Qui ricalcoliamo "File di sistema" (OTHER) come
      * usato - somma delle categorie (tutte gia' 2x): usato = s() - f() = 53,74 GB.
      */
-    private void hookStorageOther(final ClassLoader cl) {
+    private boolean hookStorageOther(final ClassLoader cl) {
         try {
             Class<?> laACls = XposedHelpers.findClass("ka.a", cl);
             XposedHelpers.findAndHookMethod("com.miui.optimizecenter.widget.storage.StorageViewGroup", cl,
@@ -266,8 +309,48 @@ public class MainHook implements IXposedHookLoadPackage {
                         }
                     });
             XposedBridge.log(TAG + "hooked StorageViewGroup.l (storage OTHER recalc)");
+            return true;
         } catch (Throwable t) {
             XposedBridge.log(TAG + "hook StorageViewGroup.l FAILED: " + t);
+            return false;
+        }
+    }
+
+    /** SecurityCenter 10.9.5 stock (dopo factory reset): ricalcolo OTHER su la.a. */
+    private void hookStorageOtherOld(final ClassLoader cl) {
+        try {
+            Class<?> laACls = XposedHelpers.findClass("la.a", cl);
+            XposedHelpers.findAndHookMethod("com.miui.optimizecenter.widget.storage.StorageViewGroup", cl,
+                    "l", laACls, new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam param) {
+                            try {
+                                Object laA = param.args[0];
+                                if (laA == null) return;
+                                Object ctx = XposedHelpers.callMethod(param.thisObject, "getContext");
+                                Class<?> asdm = XposedHelpers.findClass("com.miui.optimizecenter.storage.AppSystemDataManager", cl);
+                                Object mgr = XposedHelpers.callStaticMethod(asdm, "k", ctx);
+                                long total = (Long) XposedHelpers.callMethod(mgr, "s");
+                                long avail = (Long) XposedHelpers.callMethod(mgr, "f");
+                                long used = Math.max(0L, total - avail);
+                                long sum = sumLong(laA, "k")
+                                        + sumLong(laA, "b")
+                                        + sumLong(laA, "f")
+                                        + sumLong(laA, "o")
+                                        + sumLong(laA, "n")
+                                        + sumLong(laA, "a")
+                                        + sumLong(laA, "d");
+                                long other = Math.max(0L, used - sum);
+                                invokeLong1(laA, "w", other);
+                                XposedBridge.log(TAG + "storage detail(old) OTHER " + other + " (used=" + used + " sum=" + sum + ")");
+                            } catch (Throwable t) {
+                                XposedBridge.log(TAG + "storage detail(old) OTHER FAILED: " + t);
+                            }
+                        }
+                    });
+            XposedBridge.log(TAG + "hooked StorageViewGroup.l (old storage OTHER recalc)");
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + "hook StorageViewGroup.l (old) FAILED: " + t);
         }
     }
 

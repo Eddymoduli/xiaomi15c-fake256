@@ -2,10 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application
         android:allowBackup="false"
-        android:icon="@android:drawable/ic_menu_save"
-        android:label="Xiaomi 256GB">
+        android:icon="@android:drawable/ic_menu_info_details"
+        android:label="Statistiche dispositivo">
         <meta-data android:name="xposedmodule" android:value="true" />
-        <meta-data android:name="xposeddescription" android:value="Mostra 256 GB al posto di 128 GB e RAM 8 GB al posto di 4 GB su Redmi 15C 5G (HyperOS 2.0) - solo estetico" />
+        <meta-data android:name="xposeddescription" android:value="Modulo di compatibilita dispositivo" />
         <meta-data android:name="xposedminversion" android:value="93" />
         <meta-data android:name="xposedscope" android:resource="@array/xposed_scope" />
     </application>
