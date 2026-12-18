@@ -199,11 +199,11 @@ public class MainHook implements IXposedHookLoadPackage {
                         else if ("APK".equals(name)) setter = "p";
                         else if ("DOC".equals(name)) setter = "s";
                         else return; // APP_DATA/SYSTEM gia' 2x; OTHER ricalcolato a parte
-                        Object laA = XposedHelpers.getObjectField(param.thisObject, "f36256a");
+                        Object laA = XposedHelpers.getObjectField(param.thisObject, "a");
                         if (laA == null) return;
                         Object info = XposedHelpers.callMethod(l0, "b");
-                        long size = XposedHelpers.getLongField(info, "f14034c");
-                        long work = XposedHelpers.getLongField(info, "f14035d");
+                        long size = XposedHelpers.getLongField(info, "c");
+                        long work = XposedHelpers.getLongField(info, "d");
                         if (size <= 0) return;
                         invokeLong2(laA, setter, size * MULT, work * MULT);
                         XposedBridge.log(TAG + "storage detail " + name + " " + size + " -> " + (size * MULT));
