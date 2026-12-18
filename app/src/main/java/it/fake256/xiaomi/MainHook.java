@@ -40,6 +40,8 @@ public class MainHook implements IXposedHookLoadPackage {
                     "getAvailableMemorySize");
             // Impostazioni -> Info telefono -> voce "RAM" (4 -> 8 GB)
             hookRam(lpparam.classLoader);
+            // Impostazioni -> Informazioni e specifiche dettagliate -> card "RAM"
+            hookRamCard(lpparam.classLoader);
         }
 
         if (PKG_SECURITY.equals(pkg)) {
@@ -118,6 +120,39 @@ public class MainHook implements IXposedHookLoadPackage {
             XposedBridge.log(TAG + "hooked MiuiDeviceInfoSettings.handleTaskResult (RAM x2)");
         } catch (Throwable t) {
             XposedBridge.log(TAG + "hook MiuiDeviceInfoSettings.handleTaskResult FAILED: " + t);
+        }
+    }
+
+    /**
+     * Informazioni e specifiche dettagliate (MiuiMyDeviceDetailSettings / DeviceBasicInfoPresenter):
+     * la card RAM viene impostata con MiuiAboutPhoneUtils.getTotaolRam() dentro
+     * setMemoryValueAndIndex(DeviceCardInfo). Dopo l'esecuzione raddoppiamo il valore della card.
+     */
+    private void hookRamCard(ClassLoader cl) {
+        try {
+            Class<?> cardCls = XposedHelpers.findClass("com.android.settings.device.DeviceCardInfo", cl);
+            XposedHelpers.findAndHookMethod("com.android.settings.device.DeviceBasicInfoPresenter", cl,
+                    "setMemoryValueAndIndex", cardCls, new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            try {
+                                Object card = param.args[0];
+                                Object v = XposedHelpers.callMethod(card, "getValue");
+                                if (v instanceof String) {
+                                    String nv = doubleFirstNumber((String) v);
+                                    if (nv != null && !nv.equals(v)) {
+                                        XposedHelpers.callMethod(card, "setValue", nv);
+                                        XposedBridge.log(TAG + "RAM card " + v + " -> " + nv);
+                                    }
+                                }
+                            } catch (Throwable t) {
+                                XposedBridge.log(TAG + "RAM card modify FAILED: " + t);
+                            }
+                        }
+                    });
+            XposedBridge.log(TAG + "hooked DeviceBasicInfoPresenter.setMemoryValueAndIndex (RAM x2)");
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + "hook DeviceBasicInfoPresenter.setMemoryValueAndIndex FAILED: " + t);
         }
     }
 
